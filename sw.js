@@ -1,6 +1,6 @@
 // Service worker Scan Resi: aplikasi bisa dibuka tanpa internet setelah pertama kali dimuat.
 // Kalau ganti isi sw.js, naikkan nomor versi di bawah (v1 -> v2) supaya cache lama dibuang.
-const CACHE = 'scan-resi-v1';
+const CACHE = 'scan-resi-v2';
 const CORE = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 const LIBS = [
   'https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js',

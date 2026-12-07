@@ -340,29 +340,38 @@ function exportXls(all){
 // Mode CEPAT  : scanner bawaan browser (BarcodeDetector) -> Chrome/Edge/Samsung Internet di Android.
 // Mode CADANGAN: library html5-qrcode (lebih lambat) -> iPhone/Safari dan browser yang tidak punya BarcodeDetector.
 let camOn = false, mode = '', wake = null, scanner = null, stream = null, vid = null, detector = null, torchOn = false;
-let lastCode = '', lastSeen = 0;
 const WANT = ['code_128','code_39','code_93','itf','qr_code'];
 const cv = document.createElement('canvas'), cx = cv.getContext('2d');
 
-// Selama barcode yang sama masih terlihat kamera, tidak dihitung ulang.
-// Baru dianggap scan baru (dan kena DOUBLE kalau sudah ada) setelah barcode hilang dari frame > 1,5 detik.
+// Kamera hanya menerima kode yang cocok pola nomor resi (lihat RULES). Barcode nomor pesanan,
+// QR berisi teks lain, dan kode apa pun yang bukan resi diabaikan begitu saja.
+// (Input manual / scanner USB tetap menerima semua kode.)
+function extractResi(list){
+  const out = new Set();
+  for (const it of list) {
+    const raw = String(it.text == null ? '' : it.text).toUpperCase();
+    const t = normalize(raw); if (!t) continue;
+    if (detectCarrier(t) !== UNKNOWN) { out.add(t); continue; }
+    // QR sering berisi URL / teks panjang: cari potongan yang cocok pola resi
+    if (/qr/i.test(it.fmt || '')) {
+      for (const tok of raw.split(/[^A-Z0-9]+/)) if (tok && detectCarrier(tok) !== UNKNOWN) out.add(tok);
+    }
+  }
+  return [...out];
+}
+
+// Anti double-hitung dari kamera: ingat waktu terakhir TIAP kode terlihat (bukan cuma kode terakhir),
+// jadi walau kamera bolak-balik membaca QR dan barcode di label yang sama, resi itu dihitung sekali.
+// Baru dianggap scan baru (dan kena DOUBLE kalau sudah ada) setelah kode itu hilang dari frame > 1,5 detik.
+const seen = new Map();
 function onDecode(code){
-  const now = Date.now();
-  if (code === lastCode && now - lastSeen < 1500) { lastSeen = now; return; }
-  lastCode = code; lastSeen = now;
+  const now = Date.now(), last = seen.get(code);
+  seen.set(code, now);
+  if (last && now - last < 1500) return;
+  if (seen.size > 200) for (const [k, v] of seen) if (now - v > 5000) seen.delete(k);
   handleCode(code);
 }
-// Satu label bisa punya beberapa barcode/QR. Utamakan yang cocok pola expedisi;
-// barcode 1D lain (expedisi baru) tetap diterima; QR/format lain yang tidak cocok diabaikan.
-function pickCode(list){
-  let other = null;
-  for (const it of list) {
-    const c = normalize(it.text); if (!c) continue;
-    if (detectCarrier(c) !== UNKNOWN) return c;
-    if (!other && /code_?(128|39|93)/i.test(it.fmt || '') && c.length >= 8) other = c;
-  }
-  return other;
-}
+function feed(list){ extractResi(list).forEach(onDecode); }
 
 async function startNative(){
   stream = await navigator.mediaDevices.getUserMedia({
@@ -392,7 +401,7 @@ async function nativeLoop(){
       cv.width = Math.round(sw); cv.height = Math.round(sh);
       cx.drawImage(vid, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, cv.width, cv.height);
       const res = await detector.detect(cv);
-      if (res.length) { const c = pickCode(res.map(r => ({ text: r.rawValue, fmt: r.format }))); if (c) onDecode(c); }
+      if (res.length) feed(res.map(r => ({ text: r.rawValue, fmt: r.format })));
     }
   } catch(e){}
   if (camOn && mode === 'native') requestAnimationFrame(nativeLoop);
@@ -410,7 +419,7 @@ async function startFallback(){
     { fps: 20, disableFlip: true, videoConstraints: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } } },
     (text, result) => {
       const fmt = result && result.result && result.result.format && result.result.format.formatName || '';
-      const c = pickCode([{ text, fmt }]); if (c) onDecode(c);
+      feed([{ text, fmt }]);
     }, () => {}
   );
   mode = 'fallback';
@@ -429,7 +438,7 @@ async function openCam(){
       } catch(e){ native = false; }
     }
     if (native) await startNative(); else await startFallback();
-    camOn = true; lastCode = ''; lastSeen = 0;
+    camOn = true; seen.clear();
     $('btnCam').textContent = 'Tutup Kamera';
     banner('idle', 'Kamera aktif', native ? 'Mode cepat (scanner bawaan browser)' : 'Mode kompatibel (lebih lambat). Di Android pakai Chrome untuk mode cepat');
     if (native) requestAnimationFrame(nativeLoop);
