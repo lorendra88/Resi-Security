@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2563eb">
+<title>Scan Resi</title>
+<style>
+:root{
+  --bg:#f4f5f7;--card:#fff;--text:#16181d;--muted:#6b7280;--line:#e5e7eb;
+  --pri:#2563eb;--ok:#15803d;--okbg:#dcfce7;--warn:#b45309;--warnbg:#fef3c7;--bad:#b91c1c;--badbg:#fee2e2;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#0f1115;--card:#1a1d24;--text:#eceef2;--muted:#9aa3b2;--line:#2a2f3a;
+        --pri:#60a5fa;--ok:#4ade80;--okbg:#0f3320;--warn:#fbbf24;--warnbg:#3a2a08;--bad:#f87171;--badbg:#3f1414;}
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);-webkit-tap-highlight-color:transparent}
+#app{height:100%;display:flex;flex-direction:column;max-width:760px;margin:0 auto;
+  padding:calc(8px + env(safe-area-inset-top)) 10px calc(8px + env(safe-area-inset-bottom))}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:10px;padding:8px 12px;cursor:pointer}
+button:active{transform:scale(.97)}
+button.pri{background:var(--pri);border-color:var(--pri);color:#fff;font-weight:600}
+button.danger{color:var(--bad)}
+input{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-width:0}
+
+header{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+header h1{font-size:17px;margin:0;flex:1;white-space:nowrap}
+header input[type=date]{padding:6px 8px;width:150px}
+header button{white-space:nowrap}
+@media (max-width:480px){header h1{display:none}header input[type=date]{flex:1;width:auto}}
+
+#camWrap{position:relative;height:clamp(130px,24vh,230px);border-radius:12px;overflow:hidden;background:#000;margin-bottom:8px;flex:none}
+#reader{width:100%;height:100%;border:0!important}
+#reader video{width:100%!important;height:100%!important;object-fit:cover}
+#reader canvas{display:none}
+.aim{position:absolute;left:8%;right:8%;top:50%;height:2px;background:rgba(255,70,70,.85);box-shadow:0 0 8px rgba(255,0,0,.8);pointer-events:none}
+
+#manual{display:flex;gap:6px;margin-bottom:8px;flex:none}
+#manual input{flex:1}
+
+.banner{flex:none;border-radius:12px;padding:9px 12px;margin-bottom:8px;display:flex;flex-direction:column;gap:1px;border:1px solid var(--line);background:var(--card)}
+.banner strong{font-size:16px;word-break:break-all}
+.banner span{font-size:12.5px;opacity:.85}
+.banner.ok{background:var(--okbg);border-color:var(--ok);color:var(--ok)}
+.banner.dup{background:var(--badbg);border-color:var(--bad);color:var(--bad)}
+.banner.unk{background:var(--warnbg);border-color:var(--warn);color:var(--warn)}
+.banner.bad{background:var(--badbg);border-color:var(--bad);color:var(--bad)}
+.banner.idle{color:var(--muted)}
+.banner.pop{animation:pop .25s ease-out}
+@keyframes pop{from{transform:scale(1.04)}to{transform:scale(1)}}
+
+.stats{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:8px;margin-bottom:8px;flex:none}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 10px;text-align:center}
+.stat small{display:block;color:var(--muted);font-size:11.5px}
+.stat b{font-size:24px;font-variant-numeric:tabular-nums;line-height:1.2}
+.stat.main{background:var(--pri);border-color:var(--pri);color:#fff}
+.stat.main small{color:rgba(255,255,255,.85)}
+.stat.main b{font-size:30px}
+
+.tabs{display:flex;gap:6px;margin-bottom:6px;flex:none}
+.tabs button{flex:1;padding:6px}
+.tabs button.on{border-color:var(--pri);color:var(--pri);font-weight:600}
+
+#panel{flex:1;min-height:0;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:12px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px;text-align:right;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+th{position:sticky;top:0;background:var(--card);font-size:12px;color:var(--muted);font-weight:600}
+tr.zero td{color:var(--muted)}
+tfoot td{font-weight:700;border-bottom:0}
+
+#list{list-style:none;margin:0;padding:0}
+#list li{display:grid;grid-template-columns:62px 1fr auto auto;gap:8px;align-items:center;padding:7px 10px;border-bottom:1px solid var(--line);font-size:13px}
+#list .t{color:var(--muted);font-variant-numeric:tabular-nums}
+#list .r{font-weight:600;word-break:break-all}
+#list .r small{display:block;font-weight:400;color:var(--muted)}
+#list .b{font-size:11px;padding:2px 7px;border-radius:99px;background:var(--line)}
+#list .b.Sore{background:var(--warnbg);color:var(--warn)}
+#list .b.Siang{background:var(--okbg);color:var(--ok)}
+#list button{padding:2px 8px;border-radius:8px;color:var(--muted)}
+.empty{padding:22px;text-align:center;color:var(--muted)}
+.more{padding:8px;text-align:center;color:var(--muted);font-size:12px}
+
+footer{display:flex;gap:8px;margin-top:8px;flex:none}
+footer .pri{flex:1.4}
+footer button{flex:1;font-size:13.5px;padding:9px 6px}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <header>
+    <h1>Scan Resi</h1>
+    <input type="date" id="viewDate" aria-label="Tanggal">
+    <button id="btnSound" title="Suara on/off">🔊</button>
+    <button id="btnCam" class="pri">Buka Kamera</button>
+  </header>
+
+  <div id="camWrap" hidden><div id="reader"></div><div class="aim"></div></div>
+
+  <form id="manual" autocomplete="off">
+    <input id="manualInput" placeholder="Ketik / scanner USB, lalu Enter" autocapitalize="characters" autocorrect="off" spellcheck="false">
+    <button type="submit">OK</button>
+  </form>
+
+  <div id="banner" class="banner idle"><strong>Siap scan</strong><span>Buka kamera atau ketik nomor resi</span></div>
+
+  <section class="stats">
+    <div class="stat main"><small>Total Resi</small><b id="tTotal">0</b></div>
+    <div class="stat"><small>Siang (&lt; 12:00)</small><b id="tSiang">0</b></div>
+    <div class="stat"><small>Sore (≥ 12:00)</small><b id="tSore">0</b></div>
+  </section>
+
+  <nav class="tabs">
+    <button data-tab="rekap" class="on">Per Expedisi</button>
+    <button data-tab="daftar">Daftar Scan</button>
+  </nav>
+
+  <div id="panel">
+    <div id="rekapBox">
+      <table>
+        <thead><tr><th>Expedisi</th><th>Siang</th><th>Sore</th><th>Total</th></tr></thead>
+        <tbody id="rekapBody"></tbody>
+        <tfoot id="rekapFoot"></tfoot>
+      </table>
+    </div>
+    <div id="listBox" hidden><ul id="list"></ul></div>
+  </div>
+
+  <footer>
+    <button id="btnXls" class="pri">Export Excel</button>
+    <button id="btnXlsAll">Excel semua tgl</button>
+    <button id="btnReset" class="danger">Reset</button>
+  </footer>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+/*CORE_START*/
+// ====== ATURAN DETEKSI EXPEDISI (edit di sini kalau ada expedisi baru) ======
+// Urutan penting: yang pertama cocok dipakai. Pola dibuat dari file contoh expedisi.xlsx.
+const CARRIERS = ['SPX','J&T Express','J&T Cargo','SiCepat','GoTo Logistics','Anteraja','JNE'];
+const RULES = [
+  ['SPX',            /^SPX[A-Z0-9]{8,}$/],       // SPXID06090696389C
+  ['GoTo Logistics', /^GTL\d{8,}$/],             // GTL7300522503
+  ['J&T Express',    /^J[A-Z]\d{10}$/],          // JY2404233829, JX8012170120
+  ['J&T Cargo',      /^(570|201)\d{9}$/],        // 570762360534 (12 digit)
+  ['SiCepat',        /^00[46]\d{9}$/],           // 006928544371, 004697555253 (12 digit)
+  ['Anteraja',       /^110\d{11}$/],             // 11004778631873 (14 digit)
+  ['JNE',            /^(CM|JT)\d{11}$/],         // CM48433694250, JT75889002436
+];
+const UNKNOWN = 'Lainnya';
+// Batas sesi: jam < 12:00 = Siang, jam >= 12:00 (termasuk tepat 12:00:00) = Sore
+const SPLIT_HOUR = 12;
+
+function normalize(raw){ return String(raw == null ? '' : raw).trim().toUpperCase().replace(/\s+/g,''); }
+function detectCarrier(code){ for (const [name, re] of RULES) if (re.test(code)) return name; return UNKNOWN; }
+function shiftOf(d){ return d.getHours() < SPLIT_HOUR ? 'Siang' : 'Sore'; }
+function pad(n){ return String(n).padStart(2,'0'); }
+// Pakai jam lokal perangkat (bukan toISOString yang UTC) supaya tanggal tidak geser.
+function dateKey(d){ return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }
+function timeStr(d){ return pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds()); }
+/*CORE_END*/
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// ====== DATA (disimpan di localStorage perangkat) ======
+const KEY = 'scan-resi-v1';
+let scans = load();
+let viewDay = dateKey(new Date());
+
+function load(){ try { const v = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(v) ? v : []; } catch(e){ return []; } }
+function save(){ try { localStorage.setItem(KEY, JSON.stringify(scans)); } catch(e){ banner('bad','Gagal menyimpan data','Storage penuh atau diblokir browser — segera export Excel'); } }
+
+// ====== SUARA ======
+let ac = null, soundOn = true;
+function audio(){
+  if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+  if (ac.state === 'suspended') ac.resume();
+  return ac;
+}
+function tone(freq, start, dur, type, vol){
+  const a = audio(), o = a.createOscillator(), g = a.createGain();
+  o.type = type; o.frequency.value = freq; o.connect(g); g.connect(a.destination);
+  const t = a.currentTime + start;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.start(t); o.stop(t + dur + 0.03);
+}
+function beep(kind){
+  if (!soundOn) return;
+  try {
+    if (kind === 'ok')       { tone(1250, 0, .12, 'sine', .4); }                                   // 1x bip tinggi
+    else if (kind === 'dup') { tone(200, 0, .2, 'square', .35); tone(200, .26, .2, 'square', .35); tone(200, .52, .2, 'square', .35); } // 3x buzz rendah
+    else                     { tone(650, 0, .1, 'triangle', .4); tone(650, .15, .1, 'triangle', .4); } // 2x bip sedang (expedisi tak dikenal)
+  } catch(e){}
+}
+function vibrate(p){ try { navigator.vibrate && navigator.vibrate(p); } catch(e){} }
+
+// ====== BANNER STATUS ======
+function banner(kind, main, sub){
+  const b = $('banner');
+  b.className = 'banner ' + kind;
+  b.innerHTML = '<strong>' + esc(main) + '</strong><span>' + esc(sub || '') + '</span>';
+  void b.offsetWidth; b.classList.add('pop');
+}
+
+// ====== PROSES SCAN ======
+function handleCode(raw){
+  const code = normalize(raw);
+  if (!code) return;
+  const now = new Date(), d = dateKey(now);
+  const dup = scans.find(x => x.d === d && x.r === code);
+  if (dup) {
+    beep('dup'); vibrate([200,80,200,80,200]);
+    banner('dup', 'DOUBLE SCAN! ' + code, 'Sudah discan ' + dup.t + ' · ' + dup.c);
+    return;
+  }
+  const c = detectCarrier(code), s = shiftOf(now);
+  scans.push({ id: now.getTime() + '-' + Math.random().toString(36).slice(2,6), r: code, c, d, t: timeStr(now), s });
+  save();
+  if (viewDay !== d) { viewDay = d; $('viewDate').value = d; }
+  render();
+  if (c === UNKNOWN) {
+    beep('unk'); vibrate(120);
+    banner('unk', 'Expedisi tidak dikenal: ' + code, 'Tetap dihitung di "Lainnya" · ' + s);
+  } else {
+    beep('ok'); vibrate(60);
+    banner('ok', code, c + ' · ' + s + ' · ' + timeStr(now));
+  }
+}
+
+// ====== RENDER ======
+function render(){
+  const day = scans.filter(x => x.d === viewDay);
+  const agg = {};
+  CARRIERS.forEach(c => agg[c] = { Siang: 0, Sore: 0 });
+  day.forEach(x => { (agg[x.c] = agg[x.c] || { Siang: 0, Sore: 0 })[x.s]++; });
+  const siang = day.filter(x => x.s === 'Siang').length, sore = day.length - siang;
+  $('tTotal').textContent = day.length;
+  $('tSiang').textContent = siang;
+  $('tSore').textContent = sore;
+
+  const names = Object.keys(agg).filter(n => CARRIERS.includes(n) || agg[n].Siang + agg[n].Sore > 0);
+  $('rekapBody').innerHTML = names.map(n => {
+    const a = agg[n], tot = a.Siang + a.Sore;
+    return '<tr class="' + (tot ? '' : 'zero') + '"><td>' + esc(n) + '</td><td>' + a.Siang + '</td><td>' + a.Sore + '</td><td><b>' + tot + '</b></td></tr>';
+  }).join('');
+  $('rekapFoot').innerHTML = '<tr><td>TOTAL</td><td>' + siang + '</td><td>' + sore + '</td><td>' + day.length + '</td></tr>';
+
+  const LIMIT = 300;
+  if (!day.length) { $('list').innerHTML = '<li class="empty" style="display:block">Belum ada scan di tanggal ini</li>'; return; }
+  $('list').innerHTML = day.slice(-LIMIT).reverse().map(x =>
+    '<li><span class="t">' + x.t + '</span><span class="r">' + esc(x.r) + '<small>' + esc(x.c) + '</small></span>' +
+    '<span class="b ' + x.s + '">' + x.s + '</span><button data-del="' + esc(x.id) + '" aria-label="Hapus">✕</button></li>'
+  ).join('') + (day.length > LIMIT ? '<li class="more" style="display:block">Menampilkan ' + LIMIT + ' terbaru dari ' + day.length + ' (semua tetap masuk Excel)</li>' : '');
+}
+
+// ====== EXPORT EXCEL ======
+function exportXls(all){
+  if (typeof XLSX === 'undefined') { banner('bad', 'Library Excel belum termuat', 'Cek koneksi internet lalu refresh halaman'); return; }
+  const rows = (all ? scans : scans.filter(x => x.d === viewDay)).slice().sort((a,b) => (a.d + a.t).localeCompare(b.d + b.t));
+  if (!rows.length) { banner('idle', 'Belum ada data untuk di-export', ''); return; }
+
+  // Sheet 1: Rekap per tanggal per expedisi
+  const days = [...new Set(rows.map(x => x.d))].sort();
+  const rekap = [['Tanggal','Expedisi','Siang (< 12:00)','Sore (≥ 12:00)','Total']];
+  let gS = 0, gO = 0;
+  days.forEach(d => {
+    const dr = rows.filter(x => x.d === d), agg = {};
+    CARRIERS.forEach(c => agg[c] = [0,0]);
+    dr.forEach(x => { (agg[x.c] = agg[x.c] || [0,0])[x.s === 'Siang' ? 0 : 1]++; });
+    let sS = 0, sO = 0;
+    Object.keys(agg).forEach(n => {
+      const [a,b] = agg[n]; if (!a && !b) return;
+      rekap.push([d, n, a, b, a + b]); sS += a; sO += b;
+    });
+    rekap.push([d, 'TOTAL', sS, sO, sS + sO]);
+    gS += sS; gO += sO;
+  });
+  if (days.length > 1) rekap.push(['SEMUA', 'GRAND TOTAL', gS, gO, gS + gO]);
+
+  // Sheet 2: Detail tiap resi (No Resi sengaja string supaya tidak jadi 1.1E+13 di Excel)
+  const detail = [['No','Tanggal','Jam','Sesi','Expedisi','No Resi']];
+  rows.forEach((x,i) => detail.push([i + 1, x.d, x.t, x.s, x.c, String(x.r)]));
+
+  const wb = XLSX.utils.book_new();
+  const w1 = XLSX.utils.aoa_to_sheet(rekap);
+  w1['!cols'] = [{wch:12},{wch:20},{wch:16},{wch:16},{wch:9}];
+  const w2 = XLSX.utils.aoa_to_sheet(detail);
+  w2['!cols'] = [{wch:6},{wch:12},{wch:10},{wch:8},{wch:20},{wch:24}];
+  w2['!autofilter'] = { ref: 'A1:F' + detail.length };
+  XLSX.utils.book_append_sheet(wb, w1, 'Rekap');
+  XLSX.utils.book_append_sheet(wb, w2, 'Detail');
+  XLSX.writeFile(wb, 'scan-resi_' + (all ? 'semua' : viewDay) + '.xlsx');
+  banner('ok', 'Excel berhasil dibuat', rows.length + ' resi · ' + (all ? 'semua tanggal' : viewDay));
+}
+
+// ====== KAMERA ======
+let scanner = null, camOn = false, wake = null;
+let lastCode = '', lastSeen = 0;
+
+// Selama barcode yang sama masih terlihat kamera, tidak dihitung ulang.
+// Baru dianggap scan baru (dan kena DOUBLE kalau sudah ada) setelah barcode hilang dari frame > 1,5 detik.
+function onDecode(text){
+  const now = Date.now(), code = normalize(text);
+  if (code === lastCode && now - lastSeen < 1500) { lastSeen = now; return; }
+  lastCode = code; lastSeen = now;
+  handleCode(code);
+}
+
+async function openCam(){
+  if (camOn) return;
+  try { audio(); } catch(e){}                       // buka kunci audio lewat gesture user
+  if (typeof Html5Qrcode === 'undefined') { banner('bad', 'Library kamera belum termuat', 'Cek koneksi internet lalu refresh halaman'); return; }
+  $('camWrap').hidden = false;
+  try {
+    const F = Html5QrcodeSupportedFormats;
+    scanner = new Html5Qrcode('reader', {
+      formatsToSupport: [F.CODE_128, F.CODE_39, F.CODE_93, F.ITF, F.EAN_13, F.QR_CODE],
+      useBarCodeDetectorIfSupported: true,
+      experimentalFeatures: { useBarCodeDetectorIfSupported: true },
+      verbose: false
+    });
+    await scanner.start(
+      { facingMode: 'environment' },
+      { fps: 15, videoConstraints: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } } },
+      onDecode, () => {}
+    );
+    camOn = true; lastCode = ''; lastSeen = 0;
+    $('btnCam').textContent = 'Tutup Kamera';
+    try { if (navigator.wakeLock) wake = await navigator.wakeLock.request('screen'); } catch(e){}
+  } catch(e) {
+    $('camWrap').hidden = true; scanner = null;
+    const hint = (location.protocol === 'file:' || (location.protocol === 'http:' && location.hostname !== 'localhost'))
+      ? 'Kamera butuh HTTPS atau localhost (sekarang: ' + location.protocol + '//)'
+      : 'Izinkan akses kamera di browser, lalu coba lagi';
+    banner('bad', 'Kamera gagal dibuka', hint);
+  }
+}
+
+async function closeCam(){
+  if (!camOn && !scanner) return;
+  try { await scanner.stop(); scanner.clear(); } catch(e){}
+  scanner = null; camOn = false;
+  try { wake && wake.release(); } catch(e){} wake = null;
+  $('camWrap').hidden = true;
+  $('btnCam').textContent = 'Buka Kamera';
+}
+
+// ====== EVENT ======
+$('btnCam').onclick = () => camOn ? closeCam() : openCam();
+$('btnSound').onclick = () => {
+  soundOn = !soundOn; $('btnSound').textContent = soundOn ? '🔊' : '🔇';
+  if (soundOn) { try { audio(); } catch(e){} beep('ok'); }
+};
+$('manual').onsubmit = e => { e.preventDefault(); try { audio(); } catch(e2){} handleCode($('manualInput').value); $('manualInput').value = ''; $('manualInput').focus(); };
+$('viewDate').onchange = e => { viewDay = e.target.value || dateKey(new Date()); render(); };
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+  $('rekapBox').hidden = b.dataset.tab !== 'rekap';
+  $('listBox').hidden = b.dataset.tab !== 'daftar';
+});
+$('list').onclick = e => {
+  const id = e.target.dataset && e.target.dataset.del; if (!id) return;
+  const x = scans.find(s => s.id === id);
+  if (x && confirm('Hapus scan ' + x.r + ' ?')) { scans = scans.filter(s => s.id !== id); save(); render(); }
+};
+$('btnXls').onclick = () => exportXls(false);
+$('btnXlsAll').onclick = () => exportXls(true);
+$('btnReset').onclick = () => {
+  const n = scans.filter(x => x.d === viewDay).length;
+  if (!n) return;
+  if (confirm('Hapus ' + n + ' resi tanggal ' + viewDay + '?\nPastikan sudah di-export Excel.')) {
+    scans = scans.filter(x => x.d !== viewDay); save(); render();
+    banner('idle', 'Data tanggal ' + viewDay + ' direset', '');
+  }
+};
+document.addEventListener('visibilitychange', async () => {   // wake lock hilang saat tab di-background
+  if (document.visibilityState === 'visible' && camOn && navigator.wakeLock) { try { wake = await navigator.wakeLock.request('screen'); } catch(e){} }
+});
+
+$('viewDate').value = viewDay;
+render();
+</script>
+</body>
+</html>
