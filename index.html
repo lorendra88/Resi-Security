@@ -35,6 +35,7 @@ header button{white-space:nowrap}
 #reader{width:100%;height:100%;border:0!important}
 #reader video{width:100%!important;height:100%!important;object-fit:cover}
 #reader canvas{display:none}
+#btnTorch{position:absolute;top:6px;right:6px;z-index:3;padding:4px 9px;background:rgba(0,0,0,.55);color:#fff;border:0;opacity:.7}
 .aim{position:absolute;left:8%;right:8%;top:50%;height:2px;background:rgba(255,70,70,.85);box-shadow:0 0 8px rgba(255,0,0,.8);pointer-events:none}
 
 #manual{display:flex;gap:6px;margin-bottom:8px;flex:none}
@@ -98,7 +99,7 @@ footer button{flex:1;font-size:13.5px;padding:9px 6px}
     <button id="btnCam" class="pri">Buka Kamera</button>
   </header>
 
-  <div id="camWrap" hidden><div id="reader"></div><div class="aim"></div></div>
+  <div id="camWrap" hidden><div id="reader"></div><div class="aim"></div><button id="btnTorch" type="button" hidden>🔦</button></div>
 
   <form id="manual" autocomplete="off">
     <input id="manualInput" placeholder="Ketik / scanner USB, lalu Enter" autocapitalize="characters" autocorrect="off" spellcheck="false">
@@ -180,24 +181,51 @@ function save(){ try { localStorage.setItem(KEY, JSON.stringify(scans)); } catch
 let ac = null, soundOn = true;
 function audio(){
   if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
-  if (ac.state === 'suspended') ac.resume();
+  if (ac.state !== 'running') ac.resume();
   return ac;
 }
+// HP menahan audio sampai ada sentuhan user; tiap sentuhan kita "bangunkan" audio + putar buffer kosong.
+function unlockAudio(){
+  try { const a = audio(), buf = a.createBuffer(1, 1, 22050), src = a.createBufferSource(); src.buffer = buf; src.connect(a.destination); src.start(0); } catch(e){}
+}
+['pointerdown','touchstart','click','keydown'].forEach(ev => document.addEventListener(ev, unlockAudio, { passive: true }));
+
 function tone(freq, start, dur, type, vol){
   const a = audio(), o = a.createOscillator(), g = a.createGain();
   o.type = type; o.frequency.value = freq; o.connect(g); g.connect(a.destination);
-  const t = a.currentTime + start;
+  const t = a.currentTime + 0.06 + start;          // jeda 60ms supaya awal bunyi tidak terpotong
   g.gain.setValueAtTime(0.0001, t);
   g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+  g.gain.setValueAtTime(vol, t + Math.max(0.02, dur - 0.06));
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   o.start(t); o.stop(t + dur + 0.03);
+}
+function speak(text, delayMs){
+  try {
+    if (!('speechSynthesis' in window)) return;
+    setTimeout(() => {
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'id-ID'; u.rate = 1.1; u.volume = 1;
+      speechSynthesis.speak(u);
+    }, delayMs);
+  } catch(e){}
 }
 function beep(kind){
   if (!soundOn) return;
   try {
-    if (kind === 'ok')       { tone(1250, 0, .12, 'sine', .4); }                                   // 1x bip tinggi
-    else if (kind === 'dup') { tone(200, 0, .2, 'square', .35); tone(200, .26, .2, 'square', .35); tone(200, .52, .2, 'square', .35); } // 3x buzz rendah
-    else                     { tone(650, 0, .1, 'triangle', .4); tone(650, .15, .1, 'triangle', .4); } // 2x bip sedang (expedisi tak dikenal)
+    if (kind === 'ok') {            // "ting-ting" naik, enak didengar, ~0,4 detik
+      tone(880, 0, .14, 'triangle', .9);
+      tone(1320, .15, .25, 'triangle', .9);
+    } else if (kind === 'dup') {    // alarm rendah kasar 2x + suara "Double"
+      tone(200, 0, .4, 'sawtooth', .8);
+      tone(150, .45, .4, 'sawtooth', .8);
+      speak('Double', 900);
+    } else {                        // expedisi tidak dikenal: nada turun + suara
+      tone(700, 0, .2, 'square', .5);
+      tone(500, .25, .3, 'square', .5);
+      speak('Tidak dikenal', 650);
+    }
   } catch(e){}
 }
 function vibrate(p){ try { navigator.vibrate && navigator.vibrate(p); } catch(e){} }
@@ -302,62 +330,133 @@ function exportXls(all){
 }
 
 // ====== KAMERA ======
-let scanner = null, camOn = false, wake = null;
+// Mode CEPAT  : scanner bawaan browser (BarcodeDetector) -> Chrome/Edge/Samsung Internet di Android.
+// Mode CADANGAN: library html5-qrcode (lebih lambat) -> iPhone/Safari dan browser yang tidak punya BarcodeDetector.
+let camOn = false, mode = '', wake = null, scanner = null, stream = null, vid = null, detector = null, torchOn = false;
 let lastCode = '', lastSeen = 0;
+const WANT = ['code_128','code_39','code_93','itf','qr_code'];
+const cv = document.createElement('canvas'), cx = cv.getContext('2d');
 
 // Selama barcode yang sama masih terlihat kamera, tidak dihitung ulang.
 // Baru dianggap scan baru (dan kena DOUBLE kalau sudah ada) setelah barcode hilang dari frame > 1,5 detik.
-function onDecode(text){
-  const now = Date.now(), code = normalize(text);
+function onDecode(code){
+  const now = Date.now();
   if (code === lastCode && now - lastSeen < 1500) { lastSeen = now; return; }
   lastCode = code; lastSeen = now;
   handleCode(code);
 }
+// Satu label bisa punya beberapa barcode/QR. Utamakan yang cocok pola expedisi;
+// barcode 1D lain (expedisi baru) tetap diterima; QR/format lain yang tidak cocok diabaikan.
+function pickCode(list){
+  let other = null;
+  for (const it of list) {
+    const c = normalize(it.text); if (!c) continue;
+    if (detectCarrier(c) !== UNKNOWN) return c;
+    if (!other && /code_?(128|39|93)/i.test(it.fmt || '') && c.length >= 8) other = c;
+  }
+  return other;
+}
+
+async function startNative(){
+  stream = await navigator.mediaDevices.getUserMedia({
+    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false
+  });
+  const track = stream.getVideoTracks()[0];
+  try {
+    const caps = track.getCapabilities ? track.getCapabilities() : {};
+    if (caps.focusMode && caps.focusMode.includes('continuous')) await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
+    $('btnTorch').hidden = !caps.torch;
+  } catch(e){}
+  vid = document.createElement('video');
+  vid.setAttribute('playsinline', ''); vid.muted = true; vid.srcObject = stream;
+  $('reader').innerHTML = ''; $('reader').appendChild(vid);
+  await vid.play();
+  mode = 'native';
+}
+
+async function nativeLoop(){
+  if (!camOn || mode !== 'native') return;
+  try {
+    const vw = vid.videoWidth, vh = vid.videoHeight;
+    if (vid.readyState >= 2 && vw) {
+      // Hanya baca area yang terlihat di preview (object-fit: cover), supaya tidak nyasar baca barcode di luar kotak.
+      const W = $('camWrap').clientWidth, H = $('camWrap').clientHeight, ar = W / H;
+      let sw = vw, sh = vw / ar; if (sh > vh) { sh = vh; sw = vh * ar; }
+      cv.width = Math.round(sw); cv.height = Math.round(sh);
+      cx.drawImage(vid, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, cv.width, cv.height);
+      const res = await detector.detect(cv);
+      if (res.length) { const c = pickCode(res.map(r => ({ text: r.rawValue, fmt: r.format }))); if (c) onDecode(c); }
+    }
+  } catch(e){}
+  if (camOn && mode === 'native') requestAnimationFrame(nativeLoop);
+}
+
+async function startFallback(){
+  if (typeof Html5Qrcode === 'undefined') throw new Error('lib');
+  const F = Html5QrcodeSupportedFormats;
+  scanner = new Html5Qrcode('reader', {
+    formatsToSupport: [F.CODE_128, F.CODE_39, F.CODE_93, F.ITF, F.QR_CODE],
+    verbose: false
+  });
+  await scanner.start(
+    { facingMode: 'environment' },
+    { fps: 20, disableFlip: true, videoConstraints: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } } },
+    (text, result) => {
+      const fmt = result && result.result && result.result.format && result.result.format.formatName || '';
+      const c = pickCode([{ text, fmt }]); if (c) onDecode(c);
+    }, () => {}
+  );
+  mode = 'fallback';
+}
 
 async function openCam(){
   if (camOn) return;
-  try { audio(); } catch(e){}                       // buka kunci audio lewat gesture user
-  if (typeof Html5Qrcode === 'undefined') { banner('bad', 'Library kamera belum termuat', 'Cek koneksi internet lalu refresh halaman'); return; }
+  unlockAudio();
   $('camWrap').hidden = false;
   try {
-    const F = Html5QrcodeSupportedFormats;
-    scanner = new Html5Qrcode('reader', {
-      formatsToSupport: [F.CODE_128, F.CODE_39, F.CODE_93, F.ITF, F.EAN_13, F.QR_CODE],
-      useBarCodeDetectorIfSupported: true,
-      experimentalFeatures: { useBarCodeDetectorIfSupported: true },
-      verbose: false
-    });
-    await scanner.start(
-      { facingMode: 'environment' },
-      { fps: 15, videoConstraints: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } } },
-      onDecode, () => {}
-    );
+    let native = false;
+    if ('BarcodeDetector' in window) {
+      try {
+        const sup = await BarcodeDetector.getSupportedFormats(), f = WANT.filter(x => sup.includes(x));
+        if (f.includes('code_128')) { detector = new BarcodeDetector({ formats: f }); native = true; }
+      } catch(e){ native = false; }
+    }
+    if (native) await startNative(); else await startFallback();
     camOn = true; lastCode = ''; lastSeen = 0;
     $('btnCam').textContent = 'Tutup Kamera';
+    banner('idle', 'Kamera aktif', native ? 'Mode cepat (scanner bawaan browser)' : 'Mode kompatibel (lebih lambat). Di Android pakai Chrome untuk mode cepat');
+    if (native) requestAnimationFrame(nativeLoop);
     try { if (navigator.wakeLock) wake = await navigator.wakeLock.request('screen'); } catch(e){}
   } catch(e) {
-    $('camWrap').hidden = true; scanner = null;
-    const hint = (location.protocol === 'file:' || (location.protocol === 'http:' && location.hostname !== 'localhost'))
-      ? 'Kamera butuh HTTPS atau localhost (sekarang: ' + location.protocol + '//)'
-      : 'Izinkan akses kamera di browser, lalu coba lagi';
+    await closeCam();
+    let hint;
+    if (e && e.message === 'lib') hint = 'Library kamera belum termuat. Cek internet lalu refresh halaman';
+    else if (location.protocol === 'file:' || (location.protocol === 'http:' && location.hostname !== 'localhost')) hint = 'Kamera butuh HTTPS atau localhost (sekarang: ' + location.protocol + '//)';
+    else hint = 'Izinkan akses kamera di browser, lalu coba lagi';
     banner('bad', 'Kamera gagal dibuka', hint);
   }
 }
 
 async function closeCam(){
-  if (!camOn && !scanner) return;
-  try { await scanner.stop(); scanner.clear(); } catch(e){}
-  scanner = null; camOn = false;
+  camOn = false;
+  try { if (scanner) { await scanner.stop(); scanner.clear(); } } catch(e){}
+  try { if (stream) stream.getTracks().forEach(t => t.stop()); } catch(e){}
+  scanner = null; stream = null; vid = null; detector = null; mode = ''; torchOn = false;
   try { wake && wake.release(); } catch(e){} wake = null;
-  $('camWrap').hidden = true;
-  $('btnCam').textContent = 'Buka Kamera';
+  $('reader').innerHTML = ''; $('btnTorch').hidden = true;
+  $('camWrap').hidden = true; $('btnCam').textContent = 'Buka Kamera';
 }
+
+$('btnTorch').onclick = async () => {
+  try { torchOn = !torchOn; await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: torchOn }] }); $('btnTorch').style.opacity = torchOn ? 1 : .7; }
+  catch(e){ torchOn = false; }
+};
 
 // ====== EVENT ======
 $('btnCam').onclick = () => camOn ? closeCam() : openCam();
 $('btnSound').onclick = () => {
   soundOn = !soundOn; $('btnSound').textContent = soundOn ? '🔊' : '🔇';
-  if (soundOn) { try { audio(); } catch(e){} beep('ok'); }
+  if (soundOn) { unlockAudio(); beep('ok'); setTimeout(() => beep('dup'), 900); }
 };
 $('manual').onsubmit = e => { e.preventDefault(); try { audio(); } catch(e2){} handleCode($('manualInput').value); $('manualInput').value = ''; $('manualInput').focus(); };
 $('viewDate').onchange = e => { viewDay = e.target.value || dateKey(new Date()); render(); };
