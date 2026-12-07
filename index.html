@@ -142,6 +142,7 @@ footer button{flex:1;font-size:13.5px;padding:9px 6px}
     <button id="btnXlsAll">Excel semua tgl</button>
     <button id="btnReset" class="danger">Reset</button>
   </footer>
+  <div id="ver" style="text-align:center;font-size:10px;color:var(--muted);margin-top:4px"></div>
 </div>
 
 <script crossorigin="anonymous" src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
@@ -249,6 +250,12 @@ function banner(kind, main, sub){
 function handleCode(raw){
   const code = normalize(raw);
   if (!code) return;
+  const c = detectCarrier(code);
+  if (c === UNKNOWN) {                       // bukan pola resi (mis. nomor pesanan): jangan dihitung
+    beep('unk'); vibrate(120);
+    banner('unk', 'BUKAN RESI, tidak dihitung: ' + code, 'Pola tidak cocok dengan expedisi mana pun');
+    return;
+  }
   const now = new Date(), d = dateKey(now);
   const dup = scans.find(x => x.d === d && x.r === code);
   if (dup) {
@@ -256,18 +263,13 @@ function handleCode(raw){
     banner('dup', 'DOUBLE SCAN! ' + code, 'Sudah discan ' + dup.t + ' · ' + dup.c);
     return;
   }
-  const c = detectCarrier(code), s = shiftOf(now);
+  const s = shiftOf(now);
   scans.push({ id: now.getTime() + '-' + Math.random().toString(36).slice(2,6), r: code, c, d, t: timeStr(now), s });
   save();
   if (viewDay !== d) { viewDay = d; $('viewDate').value = d; }
   render();
-  if (c === UNKNOWN) {
-    beep('unk'); vibrate(120);
-    banner('unk', 'Expedisi tidak dikenal: ' + code, 'Tetap dihitung di "Lainnya" · ' + s);
-  } else {
-    beep('ok'); vibrate(60);
-    banner('ok', code, c + ' · ' + s + ' · ' + timeStr(now));
-  }
+  beep('ok'); vibrate(60);
+  banner('ok', code, c + ' · ' + s + ' · ' + timeStr(now));
 }
 
 // ====== RENDER ======
@@ -284,7 +286,8 @@ function render(){
   const names = Object.keys(agg).filter(n => CARRIERS.includes(n) || agg[n].Siang + agg[n].Sore > 0);
   $('rekapBody').innerHTML = names.map(n => {
     const a = agg[n], tot = a.Siang + a.Sore;
-    return '<tr class="' + (tot ? '' : 'zero') + '"><td>' + esc(n) + '</td><td>' + a.Siang + '</td><td>' + a.Sore + '</td><td><b>' + tot + '</b></td></tr>';
+    const purge = (n === UNKNOWN && tot) ? ' <button data-purge="1" style="padding:1px 8px;font-size:11px">Hapus</button>' : '';
+    return '<tr class="' + (tot ? '' : 'zero') + '"><td>' + esc(n) + purge + '</td><td>' + a.Siang + '</td><td>' + a.Sore + '</td><td><b>' + tot + '</b></td></tr>';
   }).join('');
   $('rekapFoot').innerHTML = '<tr><td>TOTAL</td><td>' + siang + '</td><td>' + sore + '</td><td>' + day.length + '</td></tr>';
 
@@ -486,6 +489,13 @@ $('list').onclick = e => {
   const x = scans.find(s => s.id === id);
   if (x && confirm('Hapus scan ' + x.r + ' ?')) { scans = scans.filter(s => s.id !== id); save(); render(); }
 };
+$('rekapBody').onclick = e => {
+  if (!(e.target.dataset && e.target.dataset.purge)) return;
+  const n = scans.filter(x => x.d === viewDay && x.c === UNKNOWN).length;
+  if (n && confirm('Hapus ' + n + ' data "Lainnya" tanggal ' + viewDay + '?\nBiasanya ini nomor pesanan yang tidak sengaja terbaca versi lama.')) {
+    scans = scans.filter(x => !(x.d === viewDay && x.c === UNKNOWN)); save(); render();
+  }
+};
 $('btnXls').onclick = () => exportXls(false);
 $('btnXlsAll').onclick = () => exportXls(true);
 $('btnReset').onclick = () => {
@@ -500,11 +510,17 @@ document.addEventListener('visibilitychange', async () => {   // wake lock hilan
   if (document.visibilityState === 'visible' && camOn && navigator.wakeLock) { try { wake = await navigator.wakeLock.request('screen'); } catch(e){} }
 });
 
+const APP_VERSION = 'v3 · hanya resi';
+$('ver').textContent = 'Versi ' + APP_VERSION;
 $('viewDate').value = viewDay;
 render();
 
 // ====== PWA ======
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !camOn) location.reload(); });
+}
 try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch(e){}   // minta browser jangan hapus data scan
 const standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone;
 const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
