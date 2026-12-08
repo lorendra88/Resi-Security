@@ -186,15 +186,19 @@ footer button{flex:1;font-size:13.5px;padding:9px 6px}
 /*CORE_START*/
 // ====== ATURAN DETEKSI EXPEDISI (edit di sini kalau ada expedisi baru) ======
 // Urutan penting: yang pertama cocok dipakai. Pola dibuat dari file contoh expedisi.xlsx.
-const CARRIERS = ['SPX','J&T Express','J&T Cargo','SiCepat','GoTo Logistics','Anteraja','JNE'];
+const CARRIERS = ['SPX','J&T Express','J&T Cargo','SiCepat','GoTo Logistics','Anteraja','JNE','Pengiriman Sample','Grosir'];
 const RULES = [
-  ['SPX',            /^SPX[A-Z0-9]{8,}$/],       // SPXID06090696389C
-  ['GoTo Logistics', /^GTL\d{8,}$/],             // GTL7300522503
-  ['J&T Express',    /^J[A-Z]\d{10}$/],          // JY2404233829, JX8012170120
-  ['J&T Cargo',      /^(570|201)\d{9}$/],        // 570762360534 (12 digit)
-  ['SiCepat',        /^00[46]\d{9}$/],           // 006928544371, 004697555253 (12 digit)
-  ['Anteraja',       /^110\d{11}$/],             // 11004778631873 (14 digit)
-  ['JNE',            /^(CM|JT)\d{11}$/],         // CM48433694250, JT75889002436
+  ['SPX',               /^SPX[A-Z0-9]{8,}$/],       // SPXID06090696389C
+  ['GoTo Logistics',    /^GTL\d{8,}$/],             // GTL7300522503
+  ['J&T Express',       /^J[A-Z]\d{10}$/],          // JY2404233829, JX8012170120
+  ['J&T Cargo',         /^(570|201)\d{9}$/],        // 570762360534 (12 digit)
+  ['SiCepat',           /^00[46]\d{9}$/],           // 006928544371, 004697555253 (12 digit)
+  ['Anteraja',          /^110\d{11}$/],             // 11004778631873 (14 digit)
+  ['JNE',               /^(CM|JT)\d{11}$/],         // CM48433694250, JT75889002436
+  ['JNE',               /^JY\d{11}$/],              // JNE YES: JY57236302299 (JY + 11 angka, beda dari J&T Express yang 10 angka)
+  ['JNE',               /^TG\d{10}$/],              // JNE Cargo: TG0010429055
+  ['Pengiriman Sample', /^OK\d{6,10}[A-Z]{2,4}$/],  // OK26120101JKT, OK26120101WH
+  ['Grosir',            /^INV\d{8,12}$/],           // INV7808112026
 ];
 const UNKNOWN = 'Lainnya';
 // Batas sesi: jam < 12:00 = Siang, jam >= 12:00 (termasuk tepat 12:00:00) = Sore
@@ -682,7 +686,7 @@ document.addEventListener('keydown', e => {
 }, true);
 setHw(hwMode);
 
-const APP_VERSION = 'v5 · reset di menu';
+const APP_VERSION = 'v6 · sample, grosir, JNE YES';
 $('ver').textContent = 'Versi ' + APP_VERSION;
 $('viewDate').value = viewDay;
 render();
