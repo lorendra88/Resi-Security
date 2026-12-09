@@ -186,7 +186,7 @@ footer button{flex:1;font-size:13.5px;padding:9px 6px}
 /*CORE_START*/
 // ====== ATURAN DETEKSI EXPEDISI (edit di sini kalau ada expedisi baru) ======
 // Urutan penting: yang pertama cocok dipakai. Pola dibuat dari file contoh expedisi.xlsx.
-const CARRIERS = ['SPX','J&T Express','J&T Cargo','SiCepat','GoTo Logistics','Anteraja','JNE','Pengiriman Sample','Grosir'];
+const CARRIERS = ['SPX','J&T Express','J&T Cargo','SiCepat','GoTo Logistics','Anteraja','JNE','JNE YES','JNE Cargo','Pengiriman Sample','Grosir'];
 const RULES = [
   ['SPX',               /^SPX[A-Z0-9]{8,}$/],       // SPXID06090696389C
   ['GoTo Logistics',    /^GTL\d{8,}$/],             // GTL7300522503
@@ -194,9 +194,9 @@ const RULES = [
   ['J&T Cargo',         /^(570|201)\d{9}$/],        // 570762360534 (12 digit)
   ['SiCepat',           /^00[46]\d{9}$/],           // 006928544371, 004697555253 (12 digit)
   ['Anteraja',          /^110\d{11}$/],             // 11004778631873 (14 digit)
-  ['JNE',               /^(CM|JT)\d{11}$/],         // CM48433694250, JT75889002436
-  ['JNE',               /^JY\d{11}$/],              // JNE YES: JY57236302299 (JY + 11 angka, beda dari J&T Express yang 10 angka)
-  ['JNE',               /^TG\d{10}$/],              // JNE Cargo: TG0010429055
+  ['JNE',               /^(CM|JT)\d{11}$/],         // JNE Reguler CM51275763691, JNE Trucking/JTR JT72133126245 (13 karakter)
+  ['JNE YES',           /^JY\d{11}$/],              // JNE YES: JY57236302299 (JY + 11 angka; J&T Express = JY + 10 angka)
+  ['JNE Cargo',         /^TG\d{10}$/],              // JNE Cargo: TG0010429055
   ['Pengiriman Sample', /^OK\d{6,10}[A-Z]{2,4}$/],  // OK26120101JKT, OK26120101WH
   ['Grosir',            /^INV\d{8,12}$/],           // INV7808112026
 ];
@@ -224,7 +224,18 @@ function reindex(){ idx = new Set(scans.map(x => x.d + '|' + x.r)); }
 reindex();
 let viewDay = dateKey(new Date());
 
-function load(){ try { const v = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(v) ? v : []; } catch(e){ return []; } }
+// Saat dimuat, expedisi tiap resi dihitung ulang dari aturan terbaru. Data lama yang tadinya
+// tercatat "JNE" (padahal JNE YES / JNE Cargo) otomatis pindah ke kelompok yang benar.
+function load(){
+  try {
+    const v = JSON.parse(localStorage.getItem(KEY) || '[]');
+    if (!Array.isArray(v)) return [];
+    let changed = false;
+    v.forEach(x => { const c = detectCarrier(String(x.r)); if (c !== UNKNOWN && c !== x.c) { x.c = c; changed = true; } });
+    if (changed) { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch(e){} }
+    return v;
+  } catch(e){ return []; }
+}
 // Simpan ditunda 250 md supaya scan beruntun tidak tersendat; langsung disimpan saat aplikasi ditutup/di-background.
 // Hanya menulis kalau memang ada perubahan, jadi jendela lama tidak menimpa data jendela lain.
 let saveT = null, dirty = false;
@@ -700,7 +711,7 @@ document.addEventListener('keydown', e => {
 }, true);
 setHw(hwMode);
 
-const APP_VERSION = 'v6.1 · suara cewek';
+const APP_VERSION = 'v6.2 · JNE dipisah';
 $('ver').textContent = 'Versi ' + APP_VERSION;
 $('viewDate').value = viewDay;
 render();
