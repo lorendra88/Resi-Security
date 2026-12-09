@@ -139,8 +139,8 @@ footer button{flex:1;font-size:13.5px;padding:9px 6px}
 
   <section class="stats">
     <div class="stat main"><small>Total Resi</small><b id="tTotal">0</b></div>
-    <div class="stat"><small>Siang (&lt; 12:00)</small><b id="tSiang">0</b></div>
-    <div class="stat"><small>Sore (≥ 12:00)</small><b id="tSore">0</b></div>
+    <div class="stat"><small>Siang (&lt; 13:00)</small><b id="tSiang">0</b></div>
+    <div class="stat"><small>Sore (≥ 13:00)</small><b id="tSore">0</b></div>
   </section>
 
   <nav class="tabs">
@@ -201,8 +201,8 @@ const RULES = [
   ['Grosir',            /^INV\d{8,12}$/],           // INV7808112026
 ];
 const UNKNOWN = 'Lainnya';
-// Batas sesi: jam < 12:00 = Siang, jam >= 12:00 (termasuk tepat 12:00:00) = Sore
-const SPLIT_HOUR = 12;
+// Batas sesi: jam < 13:00 = Siang (12:00-13:00 itu jam istirahat, tambahan scan masih dihitung Siang), jam >= 13:00 = Sore
+const SPLIT_HOUR = 13;
 
 function normalize(raw){ return String(raw == null ? '' : raw).trim().toUpperCase().replace(/\s+/g,''); }
 function detectCarrier(code){ for (const [name, re] of RULES) if (re.test(code)) return name; return UNKNOWN; }
@@ -231,7 +231,12 @@ function load(){
     const v = JSON.parse(localStorage.getItem(KEY) || '[]');
     if (!Array.isArray(v)) return [];
     let changed = false;
-    v.forEach(x => { const c = detectCarrier(String(x.r)); if (c !== UNKNOWN && c !== x.c) { x.c = c; changed = true; } });
+    v.forEach(x => {
+      const c = detectCarrier(String(x.r)); if (c !== UNKNOWN && c !== x.c) { x.c = c; changed = true; }
+      // sesi dihitung ulang dari jam scan, supaya data lama (batas 12:00) ikut batas baru
+      const sh = parseInt(String(x.t).slice(0,2), 10) < SPLIT_HOUR ? 'Siang' : 'Sore';
+      if (!isNaN(parseInt(String(x.t).slice(0,2), 10)) && sh !== x.s) { x.s = sh; changed = true; }
+    });
     if (changed) { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch(e){} }
     return v;
   } catch(e){ return []; }
@@ -392,7 +397,7 @@ function exportXls(all){
 
   // Sheet 1: Rekap per tanggal per expedisi
   const days = [...new Set(rows.map(x => x.d))].sort();
-  const rekap = [['Tanggal','Expedisi','Siang (< 12:00)','Sore (≥ 12:00)','Total']];
+  const rekap = [['Tanggal','Expedisi','Siang (< 13:00)','Sore (≥ 13:00)','Total']];
   let gS = 0, gO = 0;
   days.forEach(d => {
     const dr = rows.filter(x => x.d === d), agg = {};
@@ -711,7 +716,7 @@ document.addEventListener('keydown', e => {
 }, true);
 setHw(hwMode);
 
-const APP_VERSION = 'v6.2 · JNE dipisah';
+const APP_VERSION = 'v6.3 · batas siang 13:00';
 $('ver').textContent = 'Versi ' + APP_VERSION;
 $('viewDate').value = viewDay;
 render();
